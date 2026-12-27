@@ -8,14 +8,18 @@ struct {
   } cursor;
 } window;
 
-#define WINDOW_DO(STATEMENTS)			\
-  for (window.cursor.x = 0;			\
-       window.cursor.x < window.w;		\
-       window.cursor.x++) {			\
-    for (window.cursor.y = 0;			\
-	 window.cursor.y < window.h;		\
-	 window.cursor.y++) { STATEMENTS }	\
-  }
+// https://gcc.gnu.org/onlinedocs/cpp/Swallowing-the-Semicolon.html
+#define WINDOW_DO(STATEMENTS)						\
+  do {									\
+    for (window.cursor.x = 0;						\
+	 window.cursor.x < window.w;					\
+	 window.cursor.x++) {						\
+      for (window.cursor.y = 0;						\
+	   window.cursor.y < window.h;					\
+           window.cursor.y++)						\
+	{ STATEMENTS }							\
+    }									\
+  } while(0)
 
 #define WINDOW_CURSOR_VGA_TEXT_X window.x + window.cursor.x
 #define WINDOW_CURSOR_VGA_TEXT_Y window.y + window.cursor.y
@@ -24,7 +28,7 @@ struct {
   VGA_CHAR_AT(WINDOW_CURSOR_VGA_TEXT_X, WINDOW_CURSOR_VGA_TEXT_Y)
 
 void window_clear() {
-  WINDOW_DO(WINDOW_CHAR_AT_CURSOR = ' ';)
+  WINDOW_DO(WINDOW_CHAR_AT_CURSOR = ' ';);
   window.cursor.x = 0;
   window.cursor.y = 0;
 }
@@ -35,14 +39,16 @@ void window_init(dword x, dword y, dword w, dword h) {
   window.w = w;
   window.h = h;
 
-  WINDOW_DO(vga_set_bg_col(BLACK,
+  WINDOW_DO(/*VGA_ATTR_AT(WINDOW_CURSOR_VGA_TEXT_X,
+	      WINDOW_CURSOR_VGA_TEXT_Y) -= 16;*/
+	    vga_set_bg_col(BLACK,
 			   WINDOW_CURSOR_VGA_TEXT_X,
 			   WINDOW_CURSOR_VGA_TEXT_Y);
 	    vga_set_fg_col(WHITE,
 			   WINDOW_CURSOR_VGA_TEXT_X,
 			   WINDOW_CURSOR_VGA_TEXT_Y);
 	    WINDOW_CHAR_AT_CURSOR =
-	    (byte)(WINDOW_CURSOR_VGA_TEXT_X ^ WINDOW_CURSOR_VGA_TEXT_Y);)
+	    (byte)(WINDOW_CURSOR_VGA_TEXT_X ^ WINDOW_CURSOR_VGA_TEXT_Y););
   window_clear();
 }
 
@@ -53,62 +59,65 @@ void window_feed() {
       } else {
 	VGA_CHAR_AT(WINDOW_CURSOR_VGA_TEXT_X, WINDOW_CURSOR_VGA_TEXT_Y) =
 	  VGA_CHAR_AT(WINDOW_CURSOR_VGA_TEXT_X, WINDOW_CURSOR_VGA_TEXT_Y + 1);
-      })
+      });
 
   window.cursor.x = 0;
 }
 
 
-void putchar(char c) {
-  WINDOW_CHAR_AT_CURSOR = c;
+/* these two are here for silly reasons mostly */
 
-  if (++window.cursor.x == window.w) {
+void window_cursor_previous_line() {
+  if (--window.cursor.y == -1) {
     window.cursor.x = 0;
-    if (++window.cursor.y == window.h) {
-      window_feed();
-      window.cursor.y--;
-    }
+    window.cursor.y = 0;
   }
 }
 
-// (can handle escape sequences)
+void window_cursor_backward() {
+  if (--window.cursor.x == -1) {
+    window.cursor.x = window.w - 1;
+    window_cursor_previous_line();
+  }
+}
+
+/* ~ */
+
+void window_cursor_next_line() {
+  if (++window.cursor.y == window.h) {
+    window_feed();
+    window.cursor.y--;
+  }
+}
+
+void window_cursor_forward() {
+  if (++window.cursor.x == window.w) {
+    window.cursor.x = 0;
+    window_cursor_next_line();
+  }
+}
+ 
+
+void putchar(char c) {
+  WINDOW_CHAR_AT_CURSOR = c;
+  window_cursor_forward();
+}
+
+// (like above but can handle escape sequences)
 void printchar(char c) {
-    switch (c) {
-    case '\n':
-      if (++window.cursor.y == window.h) {
-	window_feed();
-	window.cursor.y--;
-      }
-      break;
+  switch (c) {
+  case '\n':
+    window_cursor_next_line();
+    break;
 
-    case '\r':
-      window.cursor.x = 0;
-      break;
+  case '\r':
+    window.cursor.x = 0;
+    break;
 
-    case '\b':
-      if (--window.cursor.x < 0) {
-	window.cursor.x++; // but i could also try to go previous maybe ???
-      }
-      break;
-
-      /*
-    case '\t': // uhh
-      if (++window.cursor.x == window.w) {
-	window.cursor.x--;
-      }
-      break;
-      */
-
-    default:
-      putchar(c);
-      break;
-    }
-
-
-    if (window.cursor.y >= window.h) {
-      window_feed();
-      window.cursor.y--;
-    }
+  default:
+    putchar(c);
+    break;
+  }
 }
 
 void print(const char *string) {
@@ -117,24 +126,19 @@ void print(const char *string) {
   }
 }
 
-void window_cursor_forward() {
-  if (++window.cursor.x == window.w) {
-    window.cursor.x = 0;
-    if (++window.cursor.y == window.h) {
-      window_feed();
-      window.cursor.y--;
-    }
-  }
-}
-
 void printnum(dword number, dword base) {
-  char digits[] = "0123456789ANCDEFGHIJKLMOPQRSTUVWXYZ";
+  char digits[] = "0123456789ABCDEFGHIJKLMOPQRSTUVWXYZ";
 
   /*
   for (; number > 0; number /= base) {
     putchar(digits[number % base]);
   }
   */
+
+  if (number == 0) {
+    putchar(digits[0]);
+    return;
+  }
 
   dword numlen = 0;
   dword number_number = number;
@@ -148,15 +152,15 @@ void printnum(dword number, dword base) {
   window_cursor_forward();
 
   for (; number > 0; number /= base) {
-    printchar('\b');
-    printchar('\b');
+    window_cursor_backward();
+    window_cursor_backward();
     putchar(digits[number % base]);
   }
 
   for (dword i = 0; i < numlen; i++) {
     window_cursor_forward();
   }
-  printchar('\b');
+  window_cursor_backward();
 }
 
 void printf(const char* fmt, ...) {
@@ -167,6 +171,9 @@ void printf(const char* fmt, ...) {
     if (*fmt == '%') {
       fmt++;
       switch (*fmt) {
+      case 'b':
+	printnum(va_arg(args, dword), 0b10);
+	break;
       case 'd':
 	printnum(va_arg(args, dword), 10);
 	break;

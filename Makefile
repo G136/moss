@@ -21,8 +21,16 @@ clean:
 	rm -f *.bin
 
 build: clean
+#FIXME this really needs to be more targets
+	$(AS)    vedro/cpu.asm                       -o                  cpu-asm.o
+
+#	$(AS)    vedro/movinit.asm                   -o              movinit-asm.o
+
+	$(AS)    vedro/int-trampoline-generatees.asm -o int-tramp-generatees-asm.o
+	$(AS)    vedro/int.asm                       -o                  int-asm.o
+
+
 	$(CC) -c vedro/*.c
-	$(AS)    vedro/cpu.asm   -o cpu.o
 
 	$(AS)    boot-sector.asm -o boot-sector.o -dN=$$($(OBJECT_BYTES))
 

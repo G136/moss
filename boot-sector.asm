@@ -79,7 +79,7 @@ party:
 	jmp party
 
 
-[EXTERN kernel_entry]
+[EXTERN entry]
 read_fin:
 	; set up the basic flat memory model and go to kernel ! 32 bits!
 	cld
@@ -102,7 +102,7 @@ read_fin:
 	mov FS, ax
 	mov GS, ax
 
-	call 16:kernel_entry
+	call 16:entry
 
 
 gdtd:
